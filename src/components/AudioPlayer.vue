@@ -62,6 +62,15 @@ const RATE_MAX = 2.0;
 const RATE_STEP = 0.05;
 const playbackRate = ref(1);
 const showTools = ref(false); // riga strumenti (rate, e in futuro bookmark) a scomparsa
+
+// player ridotto (solo mobile, vedi CSS): nasconde la riga home/tempo/volume e lo slider.
+// Salvato in localStorage come lo shuffle
+const COMPACT_KEY = 'playerCompact';
+const compact = ref(localStorage.getItem(COMPACT_KEY) === '1');
+function toggleCompact() {
+  compact.value = !compact.value;
+  localStorage.setItem(COMPACT_KEY, compact.value ? '1' : '0');
+}
 const rateText = computed(() => `${playbackRate.value.toFixed(2)}×`); // 2 decimali: passo da 0.05
 // arrotonda al multiplo di RATE_STEP (0.05): evita derive float tipo 1.1500000000000001
 function clampRate(r) {
@@ -683,6 +692,7 @@ function skipForward() {
           <!-- toggle riga strumenti (rate / in futuro bookmark): piccolo, fuori dalle righe
                principali, così su mobile la prima riga resta a 3 pulsanti e ci sta in larghezza -->
           <Button class="tools-toggle" icon="pi pi-sliders-h" @click="showTools = !showTools" :severity="showTools ? 'primary' : 'secondary'" rounded text aria-label="strumenti" />
+          <Button class="tools-toggle compact-toggle" :icon="compact ? 'pi pi-chevron-up' : 'pi pi-chevron-down'" @click="toggleCompact" severity="secondary" rounded text :title="compact ? 'Espandi il player' : 'Riduci il player'" :aria-label="compact ? 'espandi player' : 'riduci player'" />
         </div>
         <!-- tools row: playback rate (e in futuro bookmark sul brano), sotto al titolo, a scomparsa -->
         <div v-show="showTools" class="player-tools-row">
@@ -705,7 +715,7 @@ function skipForward() {
             <Button class="rate-btn" icon="pi pi-plus" @click="incRate" :disabled="playbackRate >= RATE_MAX" severity="secondary" rounded text aria-label="velocizza" />
           </div>
         </div>
-        <div class="player-layout">
+        <div class="player-layout" :class="{ compact }">
           <!-- home -->
           <Button class="p-item p-home" icon="pi pi-bullseye" @click="gotoDisc" severity="secondary" rounded text aria-label="return" />
           <!-- play/pause/loading -->
@@ -792,6 +802,11 @@ function skipForward() {
 }
 .song-info-row :deep(.tools-toggle .p-button-icon) {
   font-size: 0.85rem;
+}
+
+/* riduci/espandi player: esiste solo su mobile */
+.song-info-row :deep(.compact-toggle.p-button) {
+  display: none;
 }
 
 .song-sep {
@@ -960,6 +975,18 @@ function skipForward() {
   .song-info-row :deep(.tools-toggle.p-button) {
     width: 2.25rem;
     height: 2.25rem;
+  }
+  .song-info-row :deep(.compact-toggle.p-button) {
+    display: inline-flex;
+  }
+
+  /* player ridotto: restano solo titolo e riga del trasporto (righe 1 e 2 nascoste) */
+  .player-layout.compact .p-home,
+  .player-layout.compact .p-time,
+  .player-layout.compact .p-vol,
+  .player-layout.compact .p-mute,
+  .player-layout.compact .p-slider-time {
+    display: none;
   }
 }
 </style>
