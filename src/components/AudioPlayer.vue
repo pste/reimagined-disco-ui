@@ -64,9 +64,9 @@ const playbackRate = ref(1);
 const showTools = ref(false); // riga strumenti (rate, e in futuro bookmark) a scomparsa
 
 // player ridotto (solo mobile, vedi CSS): nasconde la riga home/tempo/volume e lo slider.
-// Salvato in localStorage come lo shuffle
+// Salvato in localStorage come lo shuffle; di default è ridotto (espanso solo se scelto)
 const COMPACT_KEY = 'playerCompact';
-const compact = ref(localStorage.getItem(COMPACT_KEY) === '1');
+const compact = ref(localStorage.getItem(COMPACT_KEY) !== '0');
 function toggleCompact() {
   compact.value = !compact.value;
   localStorage.setItem(COMPACT_KEY, compact.value ? '1' : '0');
