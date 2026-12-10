@@ -5,6 +5,7 @@ import { ref, computed } from 'vue';
 // const request = window.indexedDB.open("MyTestDatabase", 3);
 
 const LAST_PLAYED_KEY = 'lastPlayed';
+const LAST_POSITION_KEY = 'lastPosition'; // { song_id, time }: punto di ascolto del brano corrente
 const SHUFFLE_KEY = 'shuffle';
 
 // Fisher-Yates: copia mescolata dell'array
@@ -41,6 +42,9 @@ const usePlaylistStore = defineStore('playlist', () => {
     // play/pausa chiesti da fuori dal player (es. pagina album): l'elemento audio è
     // nell'AudioPlayer, che osserva questo contatore e fa play o pausa come il suo pulsante
     const toggleRequest = ref(0);
+    // punto di ascolto da riprendere dopo il ripristino (refresh / riapertura dell'app):
+    // lo consuma il player al load del brano (takeResume)
+    let resume = null;
 
     // computed
     const hasSongs = computed(() => {
@@ -116,6 +120,36 @@ const usePlaylistStore = defineStore('playlist', () => {
     // al logout: un altro utente sullo stesso browser non deve ritrovarsi questa playlist
     function forgetLastPlayed() {
         localStorage.removeItem(LAST_PLAYED_KEY);
+        localStorage.removeItem(LAST_POSITION_KEY);
+    }
+
+    // punto di ascolto del brano corrente, salvato dal player durante la riproduzione
+    function savePosition(song_id, time) {
+        try {
+            localStorage.setItem(LAST_POSITION_KEY, JSON.stringify({ song_id, time: Math.floor(time) }));
+        }
+        catch (_) {}
+    }
+
+    function readPosition() {
+        try {
+            const pos = JSON.parse(localStorage.getItem(LAST_POSITION_KEY));
+            if (pos && pos.song_id && Number.isFinite(pos.time)) {
+                return pos;
+            }
+        }
+        catch (_) {}
+        return null;
+    }
+
+    // secondi da cui riprendere il brano `song_id` (0 se nessuno); vale una volta sola
+    function takeResume(song_id) {
+        const pos = resume;
+        resume = null;
+        if (pos && pos.song_id === song_id) {
+            return pos.time;
+        }
+        return 0;
     }
 
     function restoreLastPlayed() {
@@ -124,9 +158,13 @@ const usePlaylistStore = defineStore('playlist', () => {
         try {
             const songs = JSON.parse(raw);
             if (!Array.isArray(songs) || songs.length === 0) return;
+            // si riparte dal brano che stava suonando, nel punto salvato
+            const pos = readPosition();
+            const idx = pos ? songs.findIndex((song) => song.song_id === pos.song_id) : -1;
+            resume = (idx >= 0) ? pos : null;
             playList.value = songs;
-            songIndex.value = 0;
-            buildOrder(0);
+            songIndex.value = Math.max(idx, 0);
+            buildOrder(songIndex.value);
         }
         catch (_) {}
     }
@@ -195,6 +233,8 @@ const usePlaylistStore = defineStore('playlist', () => {
         saveLastPlayed,
         restoreLastPlayed,
         forgetLastPlayed,
+        savePosition,
+        takeResume,
         nextIndex,
         toggleShuffle,
         requestToggle,

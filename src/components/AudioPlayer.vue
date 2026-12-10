@@ -53,6 +53,16 @@ const showRemaining = ref(false); // toggle elapsed ↔ remaining
 const buffering = ref(false); // true while initial load or mid-playback stall
 const WAITING_SPINNER_MS = 300; // stall più brevi di così non mostrano lo spinner
 
+// punto di ascolto in localStorage (ripreso dopo refresh / chiusura dell'app):
+// durante la riproduzione si salva ogni POSITION_SAVE_SECS di brano, in pausa il punto esatto
+const POSITION_SAVE_SECS = 5;
+let lastSavedTime = -1;
+function savePosition(time) {
+  if (songIndex.value < 0) { return; }
+  lastSavedTime = time;
+  playlistStore.savePosition(playlistStore.songId, time);
+}
+
 // playback rate: stato locale per sessione (nessun dato da salvare). La proprietà nativa
 // HTMLMediaElement.playbackRate funziona anche con MSE; defaultPlaybackRate fa sì che la
 // velocità scelta sopravviva al load() del brano successivo (la spec resetta playbackRate
@@ -390,17 +400,25 @@ onMounted(() => {
   audioElement.value.addEventListener('pause', () => {
     trace('pause');
     isPlaying.value = false;
+    savePosition(songTime());
     if ('mediaSession' in navigator) { navigator.mediaSession.playbackState = 'paused'; }
     scheduleLoopJump(); // in pausa: cancella il timer del loop
   });
   // loop A-B: ricalcola il salto dopo un seek e se cambia la velocità
   audioElement.value.addEventListener('seeked', scheduleLoopJump);
+  // seek a player fermo: nessun timeupdate di riproduzione lo salverebbe
+  audioElement.value.addEventListener('seeked', () => {
+    if (audioElement.value.paused) { savePosition(songTime()); }
+  });
   audioElement.value.addEventListener('canplay', () => { trace('canplay'); });
   audioElement.value.addEventListener('ratechange', scheduleLoopJump);
 
   audioElement.value.addEventListener('timeupdate', function() {
     const val = songTime();
     songCurrentTime.value = val;
+    if (!audioElement.value.paused && Math.abs(val - lastSavedTime) >= POSITION_SAVE_SECS) {
+      savePosition(val);
+    }
     // updates the slider when not dragging
     if (manualSeek.value === false) {
       sliderTime.value = val;
@@ -485,6 +503,7 @@ watch(songIndex, async (val) => {
     // solo l'aggiornamento di notifica, statistiche e prefetch qui sotto
     const gapless = (val === gaplessIndex);
     gaplessIndex = -1;
+    lastSavedTime = -1; // brano nuovo: il primo timeupdate salva subito il punto
     // got another song to play
     if (val !== -1) {
       const shouldPlay = isPlaying.value;
@@ -540,6 +559,21 @@ watch(songIndex, async (val) => {
         prefetchNext(val);
       };
       audioElement.value.addEventListener('canplay', onCanPlayPrefetch, { once: true });
+
+      // brano ripristinato dopo refresh / riapertura: si porta al punto salvato appena lo
+      // streamer conosce la durata (chunk 1 appeso, durata impostata anche nel MediaSource,
+      // senza la quale il browser limiterebbe il seek ai dati già appesi)
+      const resumeAt = playlistStore.takeResume(song_id);
+      if (resumeAt > 0) {
+        const stopResume = watch(songDuration, (duration) => {
+          if (duration <= 0) { return; }
+          stopResume();
+          if (songIndex.value === val && resumeAt < duration - 1) {
+            trace('resume', { resumeAt });
+            seekSong(resumeAt);
+          }
+        });
+      }
 
       trace('load-start', { shouldPlay });
       await streamer.load(audioElement.value, song_id, playerMeta, { key: val, getNext: queueNext, onSongChange: onGaplessChange });
